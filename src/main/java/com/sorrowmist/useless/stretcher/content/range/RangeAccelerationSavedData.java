@@ -4,6 +4,7 @@ import com.sorrowmist.useless.stretcher.config.StretcherConfig;
 import com.sorrowmist.useless.stretcher.content.acceleration.AccelerationExecutionBudget;
 import com.sorrowmist.useless.stretcher.content.acceleration.MachineActivityProbe;
 import com.sorrowmist.useless.stretcher.content.entity.TimeFlowEntity;
+import com.sorrowmist.useless.stretcher.content.entity.TimeStopManager;
 import com.sorrowmist.useless.stretcher.content.entity.EntityTimerAcceleration;
 import com.sorrowmist.useless.stretcher.content.entity.WondrousStaffAcceleration;
 import com.sorrowmist.useless.stretcher.content.entity.WondrousStaffAccelerationEntity;
@@ -343,6 +344,7 @@ public final class RangeAccelerationSavedData extends com.sorrowmist.uselesscore
                 runtime.remove(field.id);
                 continue;
             }
+            if (TimeStopManager.isPaused(level)) continue;
             ensureMarker(level, field);
             if (!field.enabled) {
                 clearEntityMarkers(server, field);

@@ -36,8 +36,8 @@ public final class InstalledStretcherPatterns {
 
     public static MyriadPatternStore store(ServerLevel current, ItemStack stack) {
         UUID ref = MyriadMoldData.readPatternRef(stack);
-        CompoundTag tag = stack.getOrCreateTag();
-        String storedDimension = tag.getString(DIMENSION);
+        CompoundTag tag = stack.getTag();
+        String storedDimension = tag == null ? "" : tag.getString(DIMENSION);
         ResourceLocation dimension = storedDimension.isBlank() ? null : ResourceLocation.tryParse(storedDimension);
         if (dimension != null) {
             ServerLevel source = current.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, dimension));

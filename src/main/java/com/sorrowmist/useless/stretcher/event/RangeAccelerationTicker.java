@@ -4,7 +4,6 @@ import com.sorrowmist.useless.stretcher.UselessStretcherMod;
 
 import com.sorrowmist.useless.stretcher.content.acceleration.AccelerationExecutionBudget;
 import com.sorrowmist.useless.stretcher.content.range.RangeAccelerationSavedData;
-import com.sorrowmist.useless.stretcher.content.entity.TimeStopManager;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 import net.minecraftforge.event.server.ServerStoppedEvent;
@@ -25,7 +24,6 @@ public final class RangeAccelerationTicker {
     @SubscribeEvent
     public static void onServerTickEnd(ServerTickEvent event) {
         if (event.phase != net.minecraftforge.event.TickEvent.Phase.END) return;
-        if (TimeStopManager.remaining(event.getServer()) > 0) return;
         RangeAccelerationSavedData.get(event.getServer()).tick(event.getServer());
     }
 

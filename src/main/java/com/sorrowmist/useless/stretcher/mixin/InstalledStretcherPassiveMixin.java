@@ -36,7 +36,8 @@ public abstract class InstalledStretcherPassiveMixin {
         } else uselessStretcher$cursors.remove(slot);
     }
 
-    @Inject(method = "load", at = @At("TAIL"), remap = false)
+    @Inject(method = {"load(Lnet/minecraft/nbt/CompoundTag;)V", "m_142466_(Lnet/minecraft/nbt/CompoundTag;)V"},
+            at = @At("TAIL"), require = 1, remap = false)
     private void uselessStretcher$load(CompoundTag tag, CallbackInfo ci) {
         uselessStretcher$cursors.clear();
         ListTag entries = tag.getList("StretcherPatternCursors", Tag.TAG_COMPOUND);
@@ -50,7 +51,8 @@ public abstract class InstalledStretcherPassiveMixin {
         }
     }
 
-    @Inject(method = "saveAdditional", at = @At("TAIL"), remap = false)
+    @Inject(method = {"saveAdditional(Lnet/minecraft/nbt/CompoundTag;)V", "m_183515_(Lnet/minecraft/nbt/CompoundTag;)V"},
+            at = @At("TAIL"), require = 1, remap = false)
     private void uselessStretcher$save(CompoundTag tag, CallbackInfo ci) {
         ListTag entries = new ListTag();
         var hatch = (PassiveCraftingHatchBlockEntity) (Object) this;

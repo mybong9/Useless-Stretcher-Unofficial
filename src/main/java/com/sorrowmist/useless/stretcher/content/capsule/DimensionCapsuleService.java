@@ -3,6 +3,11 @@ package com.sorrowmist.useless.stretcher.content.capsule;
 import com.sorrowmist.useless.stretcher.content.item.DimensionCapsuleItem;
 import com.sorrowmist.useless.stretcher.init.StretcherPhaseComponents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.PlayerRespawnLogic;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -18,6 +23,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 /** Places validated templates in a per-player area and preserves a return point. */
 public final class DimensionCapsuleService {
     private static final String RETURN_DIM = "useless_stretcher_capsule_return_dim";
+    private static final String RETURN_RECOVERY = "useless_stretcher_capsule_return_failed";
     private static final String RETURN_X = "useless_stretcher_capsule_return_x";
     private static final String RETURN_Y = "useless_stretcher_capsule_return_y";
     private static final String RETURN_Z = "useless_stretcher_capsule_return_z";
@@ -103,7 +109,6 @@ public final class DimensionCapsuleService {
                 }
                 data.markPlaced(roomKey);
                 if (player.isRemoved() || !player.isAlive() || hasReturnPoint(player)) return;
-                prepareEntrance(target, entrance);
                 if (!enterAt(player, target, entrance, player.getYRot(), player.getXRot())) return;
                 player.displayClientMessage(Component.translatable("msg.useless_stretcher.dimension_capsule.entered",
                         entry.id().toString(), entry.dimensionHint()), true);
@@ -117,13 +122,13 @@ public final class DimensionCapsuleService {
             return;
         }
 
-        prepareEntrance(target, entrance);
         if (!enterAt(player, target, entrance, player.getYRot(), player.getXRot())) return;
         player.displayClientMessage(Component.translatable("msg.useless_stretcher.dimension_capsule.entered",
                 entry.id().toString(), entry.dimensionHint()), true);
     }
 
     private static void saveReturnPoint(ServerPlayer player) {
+        player.getPersistentData().remove(RETURN_RECOVERY);
         player.getPersistentData().putString(RETURN_DIM, player.level().dimension().location().toString());
         player.getPersistentData().putDouble(RETURN_X, player.getX());
         player.getPersistentData().putDouble(RETURN_Y, player.getY());
@@ -138,6 +143,12 @@ public final class DimensionCapsuleService {
 
     private static boolean enterAt(ServerPlayer player, ServerLevel target, BlockPos entrance, float yaw, float pitch) {
         if (hasReturnPoint(player)) return false;
+        entrance = prepareEntrance(player, target, entrance);
+        if (entrance == null) {
+            player.displayClientMessage(Component.translatable(
+                    "msg.useless_stretcher.dimension_capsule.entrance_blocked"), true);
+            return false;
+        }
         saveReturnPoint(player);
         boolean arrived = false;
         try {
@@ -151,13 +162,36 @@ public final class DimensionCapsuleService {
         }
     }
 
-    private static void prepareEntrance(ServerLevel target, BlockPos entrance) {
-        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-            BlockPos floor = entrance.offset(dx, -1, dz);
-            target.setBlock(floor, net.minecraft.world.level.block.Blocks.OBSIDIAN.defaultBlockState(), 2);
-            target.setBlock(floor.above(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
-            target.setBlock(floor.above(2), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+    /** Only an untouched void footprint may be initialized. Never cut a path through a build. */
+    private static BlockPos prepareEntrance(ServerPlayer player, ServerLevel level, BlockPos center) {
+        boolean empty = true;
+        for (BlockPos pos : BlockPos.betweenClosed(center.offset(-1, -1, -1), center.offset(1, 2, 1))) {
+            if (!level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos)) return null;
+            if (!level.isEmptyBlock(pos) || level.getBlockEntity(pos) != null) empty = false;
         }
+        if (empty) {
+            for (BlockPos floor : BlockPos.betweenClosed(center.offset(-1, -1, -1), center.offset(1, -1, 1))) {
+                if (level.isEmptyBlock(floor) && level.getBlockEntity(floor) == null)
+                    level.setBlock(floor.immutable(), Blocks.OBSIDIAN.defaultBlockState(), 2);
+            }
+        }
+        // Prefer the selected side's center, then an unoccupied part of the same platform.
+        if (safeLanding(player, level, center)) return center;
+        for (BlockPos pos : BlockPos.betweenClosed(center.offset(-1, 0, -1), center.offset(1, 0, 1))) {
+            if (safeLanding(player, level, pos)) return pos.immutable();
+        }
+        return null;
+    }
+
+    private static boolean safeLanding(ServerPlayer player, ServerLevel level, BlockPos pos) {
+        if (pos == null || !level.isInWorldBounds(pos.below()) || !level.isInWorldBounds(pos.above())
+                || !level.getWorldBorder().isWithinBounds(pos)) return false;
+        BlockPos floor = pos.below();
+        var support = level.getBlockState(floor);
+        return support.isFaceSturdy(level, floor, Direction.UP) && !support.is(Blocks.MAGMA_BLOCK)
+                && support.getFluidState().isEmpty() && level.isEmptyBlock(pos) && level.isEmptyBlock(pos.above())
+                && level.noCollision(player, player.getDimensions(Pose.STANDING).makeBoundingBox(
+                        pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D));
     }
 
     public static boolean hasReturnPoint(ServerPlayer player) {
@@ -181,27 +215,43 @@ public final class DimensionCapsuleService {
     }
 
     private static void returnToOwner(ServerPlayer player) {
-        String dim = player.getPersistentData().getString(RETURN_DIM);
-        if (dim.isEmpty()) return;
-        ResourceLocation id;
-        try { id = new ResourceLocation(dim); } catch (Exception ignored) { return; }
-        ResourceKey<Level> key = ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, id);
-        ServerLevel target = player.getServer().getLevel(key);
-        if (target == null) {
+        CompoundTag data = player.getPersistentData();
+        // A failed return remains retryable. Only a second, explicit sneak-use opts into recovery.
+        if (data.getBoolean(RETURN_RECOVERY) && player.isShiftKeyDown()) {
+            ServerLevel home = player.serverLevel().getServer().overworld();
+            BlockPos spawn = home.getSharedSpawnPos();
+            if (!safeLanding(player, home, spawn))
+                spawn = PlayerRespawnLogic.getSpawnPosInChunk(home, new ChunkPos(spawn));
+            if (safeLanding(player, home, spawn) && returnTo(player, home,
+                    spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D, home.getSharedSpawnAngle(), 0)) return;
             player.displayClientMessage(Component.translatable(
-                    "msg.useless_stretcher.dimension_capsule.dimension_missing", dim), true);
+                    "msg.useless_stretcher.dimension_capsule.recovery_failed"), true);
             return;
         }
-        double x = player.getPersistentData().getDouble(RETURN_X);
-        double y = player.getPersistentData().getDouble(RETURN_Y);
-        double z = player.getPersistentData().getDouble(RETURN_Z);
-        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) return;
-        player.teleportTo(target, x, y, z, player.getPersistentData().getFloat(RETURN_YAW),
-                player.getPersistentData().getFloat(RETURN_PITCH));
-        if (player.serverLevel() == target && player.distanceToSqr(x, y, z) < 4) clearReturnPoint(player);
+        ServerLevel target = targetLevel(player, data.getString(RETURN_DIM));
+        if (target != null && data.contains(RETURN_X, Tag.TAG_ANY_NUMERIC)
+                && data.contains(RETURN_Y, Tag.TAG_ANY_NUMERIC) && data.contains(RETURN_Z, Tag.TAG_ANY_NUMERIC)
+                && returnTo(player, target, data.getDouble(RETURN_X), data.getDouble(RETURN_Y),
+                        data.getDouble(RETURN_Z), data.getFloat(RETURN_YAW), data.getFloat(RETURN_PITCH))) return;
+        data.putBoolean(RETURN_RECOVERY, true);
+        player.displayClientMessage(Component.translatable(
+                "msg.useless_stretcher.dimension_capsule.return_failed"), true);
+    }
+
+    private static boolean returnTo(ServerPlayer player, ServerLevel target, double x, double y, double z,
+                                    float yaw, float pitch) {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                || !Float.isFinite(yaw) || !Float.isFinite(pitch)) return false;
+        BlockPos pos = BlockPos.containing(x, y, z);
+        if (!target.isInWorldBounds(pos) || !target.getWorldBorder().isWithinBounds(pos)) return false;
+        player.teleportTo(target, x, y, z, yaw, pitch);
+        if (player.serverLevel() != target || player.distanceToSqr(x, y, z) >= 4) return false;
+        clearReturnPoint(player);
+        return true;
     }
 
     private static void clearReturnPoint(ServerPlayer player) {
+        player.getPersistentData().remove(RETURN_RECOVERY);
         player.getPersistentData().remove(RETURN_DIM);
         player.getPersistentData().remove(RETURN_X);
         player.getPersistentData().remove(RETURN_Y);

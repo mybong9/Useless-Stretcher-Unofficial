@@ -5,6 +5,7 @@ import com.sorrowmist.useless.stretcher.UselessStretcherMod;
 import appeng.api.stacks.AEItemKey;
 import com.mojang.logging.LogUtils;
 import com.sorrowmist.useless.stretcher.init.ModItems;
+import com.sorrowmist.useless.stretcher.content.ae.InstalledStretcherPatterns;
 import com.sorrowmist.useless.stretcher.network.Network;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -134,9 +135,9 @@ public final class PatternRepositorySearch {
                        String completion) {
         boolean valid(ServerPlayer player) {
             if (player == null || !request.item()) return false;
-            if (MyriadPatternStore.get(player.serverLevel()) != store) return false;
             var held = player.getItemInHand(request.offhand() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
-            return held.is(ModItems.USELESS_STRETCHER.get()) && ref.equals(MyriadMoldData.readPatternRef(held));
+            return held.is(ModItems.USELESS_STRETCHER.get()) && ref.equals(MyriadMoldData.readPatternRef(held))
+                    && InstalledStretcherPatterns.store(player.serverLevel(), held) == store;
         }
     }
 }

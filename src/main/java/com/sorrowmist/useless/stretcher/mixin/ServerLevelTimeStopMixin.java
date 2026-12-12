@@ -31,7 +31,8 @@ public abstract class ServerLevelTimeStopMixin {
 
         // Keep chunk loading and entity storage maintenance running. Do not run
         // block ticks, weather, scheduled ticks or block entities while stopped.
-        chunkSource.tick(hasTimeLeft, true);
+        // false still updates tickets and unloads, without natural spawning or random ticks.
+        chunkSource.tick(hasTimeLeft, false);
         handlingTick = false;
         entityTickList.forEach(entity -> {
             if (!entity.isRemoved() && TimeStopManager.mayEntityTick(entity)) {

@@ -18,6 +18,7 @@ import com.sorrowmist.useless.stretcher.content.apotheosis.ApotheosisStaffSettin
 import com.sorrowmist.useless.stretcher.content.apotheosis.ApotheosisTableData;
 import com.sorrowmist.useless.stretcher.content.entity.TimeStopManager;
 import com.sorrowmist.useless.stretcher.content.mold.MyriadPatternStore;
+import com.sorrowmist.useless.stretcher.content.ae.InstalledStretcherPatterns;
 import com.sorrowmist.useless.stretcher.content.mold.PatternSearchIndex;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
@@ -560,19 +561,19 @@ public final class Network {
                     UUID ref = com.sorrowmist.useless.stretcher.content.mold.MyriadMoldData.readPatternRef(held);
                     if (ref == null) return;
                     com.sorrowmist.useless.stretcher.content.mold.PatternRepositorySearch.deduplicate(player, ref,
-                            MyriadPatternStore.get(player.serverLevel()), payload);
+                            InstalledStretcherPatterns.store(player.serverLevel(), held), payload);
                 }));
         UselessStretcherMod.NETWORK.registerToClient(MoldCatalogPayload.class, MoldCatalogPayload.STREAM_CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientStateReceiver.acceptMoldCatalog(payload)));
         UselessStretcherMod.NETWORK.registerToClient(FullSlotsPayload.class, FullSlotsPayload.STREAM_CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientStateReceiver.handleFullSlots(payload)));
-        UselessStretcherMod.NETWORK.registerToClient(StaffTutorialPayload.class, StaffTutorialPayload.STREAM_CODEC, (payload, context) -> ClientStateReceiver.handleStaffTutorial());
+        UselessStretcherMod.NETWORK.registerToClient(StaffTutorialPayload.class, StaffTutorialPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(ClientStateReceiver::handleStaffTutorial));
         UselessStretcherMod.NETWORK.registerToServer(StaffTutorialOpenedPayload.class, StaffTutorialOpenedPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> {
                     if (context.player() instanceof ServerPlayer player) {
                         StaffTutorialData.get(player.getServer()).markUiOpened(player.getUUID());
                     }
                 }));
-        UselessStretcherMod.NETWORK.registerToClient(TimeAccelerationStatePayload.class, TimeAccelerationStatePayload.STREAM_CODEC, (payload, context) -> ClientStateReceiver.handleTimeAcceleration(payload));
+        UselessStretcherMod.NETWORK.registerToClient(TimeAccelerationStatePayload.class, TimeAccelerationStatePayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> ClientStateReceiver.handleTimeAcceleration(payload)));
         UselessStretcherMod.NETWORK.registerToServer(WondrousStaffSpeedPayload.class, WondrousStaffSpeedPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> handleWondrousStaffSpeed(payload, context)));
         UselessStretcherMod.NETWORK.registerToServer(StaffTimeStopPayload.class, StaffTimeStopPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> handleStaffTimeStop(payload, context)));
         UselessStretcherMod.NETWORK.registerToClient(TimeStopStatePayload.class, TimeStopStatePayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> ClientStateReceiver.handleTimeStop(payload)));
@@ -586,7 +587,8 @@ public final class Network {
         UselessStretcherMod.NETWORK.registerToServer(WondrousStaffFeaturesPayload.class, WondrousStaffFeaturesPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> handleWondrousStaffFeatures(payload, context)));
         UselessStretcherMod.NETWORK.registerToServer(ApotheosisOptionsPayload.class, ApotheosisOptionsPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> handleApotheosisOptions(payload, context)));
         UselessStretcherMod.NETWORK.registerToServer(ApotheosisTablePayload.class, ApotheosisTablePayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> handleApotheosisTable(payload, context)));
-        ApotheosisNetwork.register();
+        // Keep the original protocol-4 receive IDs; canonical messages are registered at the end.
+        ApotheosisNetwork.registerLegacyIds();
         UselessStretcherMod.NETWORK.registerToServer(WondrousStaffSummonPayload.class, WondrousStaffSummonPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> handleWondrousStaffSummon(payload, context)));
         UselessStretcherMod.NETWORK.registerToServer(WondrousStaffRecallPayload.class, WondrousStaffRecallPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> handleWondrousStaffRecall(payload, context)));
         UselessStretcherMod.NETWORK.registerToServer(ReclaimerRequestPayload.class, ReclaimerRequestPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() ->
@@ -891,19 +893,22 @@ public final class Network {
                                               com.sorrowmist.uselesscore.api.network.CorePacketContext context) {
         if (!(context.player() instanceof ServerPlayer player) || payload.patterns().isEmpty()) return;
         UUID ref = null;
+        MyriadPatternStore store;
         OmniversalMyriadBlockEntity be = null;
         if (payload.item()) {
             ItemStack held = player.getItemInHand(payload.offhand() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
             if (!held.is(com.sorrowmist.useless.stretcher.init.ModItems.USELESS_STRETCHER.get())) return;
             ref = com.sorrowmist.useless.stretcher.content.mold.MyriadMoldData.readPatternRef(held);
+            store = InstalledStretcherPatterns.store(player.serverLevel(), held);
         } else if (canViewPatterns(player, payload.pos())
                 && player.level().getBlockEntity(payload.pos()) instanceof OmniversalMyriadBlockEntity myriad) {
             be = myriad;
             ref = be.getPatternRef();
-        }
+            store = MyriadPatternStore.get(player.serverLevel());
+        } else return;
         if (ref == null) return;
         com.sorrowmist.useless.stretcher.content.mold.PatternRepositorySearch.cancel(player);
-        MyriadPatternStore.get((ServerLevel) player.level()).removeKeys(ref, payload.patterns());
+        store.removeKeys(ref, payload.patterns());
         if (be != null) { be.markPatternsChanged(); replyState(player, be); }
         // The item screen follows deletion with its current tagged search request. An untagged
         // response here could replace that filter or reopen an already closed screen.
@@ -925,6 +930,7 @@ public final class Network {
                                         boolean item, boolean offhand, PatternPageRequestPayload request, boolean trim) {
         UUID ref;
         boolean aeBound;
+        MyriadPatternStore store;
         if (item) {
             ItemStack held = player.getItemInHand(offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
             if (!held.is(com.sorrowmist.useless.stretcher.init.ModItems.USELESS_STRETCHER.get())) return;
@@ -933,14 +939,15 @@ public final class Network {
             var serverLevel = (ServerLevel) player.level();
             BlockPos nodePos = com.sorrowmist.useless.stretcher.content.ae.AeBindingStore.get(serverLevel).get(aeRef);
             aeBound = isConnectedAeNode(serverLevel, nodePos);
+            store = InstalledStretcherPatterns.store(serverLevel, held);
         } else {
             if (!canViewPatterns(player, pos)) return;
             OmniversalMyriadBlockEntity be = (OmniversalMyriadBlockEntity) player.level().getBlockEntity(pos);
             if (be == null) return;
             ref = be.getPatternRef();
             aeBound = isConnectedAeNode((ServerLevel) player.level(), be.getAeNodePos());
+            store = MyriadPatternStore.get(player.serverLevel());
         }
-        var store = MyriadPatternStore.get((ServerLevel) player.level());
         com.sorrowmist.useless.stretcher.content.mold.PatternRepositorySearch.cancel(player);
         if ((item || !request.query().isBlank()) && ref != null) {
             com.sorrowmist.useless.stretcher.content.mold.PatternRepositorySearch.request(

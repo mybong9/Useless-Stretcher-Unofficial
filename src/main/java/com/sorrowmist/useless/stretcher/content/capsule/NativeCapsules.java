@@ -1204,11 +1204,6 @@ public final class NativeCapsules {
                 if (level.getChunkSource().getChunkNow(chunk.x + dx, chunk.z + dz) == null) return false;
             if (!level.areEntitiesLoaded(chunk.toLong())) return false;
             try {
-                for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-                    BlockPos p = entrance.offset(dx, -1, dz);
-                    level.setBlock(p, Blocks.OBSIDIAN.defaultBlockState(), 2);
-                    for (int dy = 1; dy <= 3; dy++) level.setBlock(p.above(dy), Blocks.AIR.defaultBlockState(), 2);
-                }
                 DimensionCapsuleService.enterAt(player, level, entrance, (side * 90.0F) % 360.0F);
             } catch (RuntimeException failure) {
                 LogUtils.getLogger().error("Capsule entry failed for {}", player.getGameProfile().getName(), failure);

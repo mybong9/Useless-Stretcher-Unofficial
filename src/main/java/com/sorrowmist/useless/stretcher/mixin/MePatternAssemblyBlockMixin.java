@@ -25,8 +25,11 @@ import java.util.UUID;
 /** Keeps the assembly's 4096-slot inventory out of ItemEntity synchronization packets. */
 @Mixin(value = MePatternAssemblyBlock.class, remap = false)
 public abstract class MePatternAssemblyBlockMixin {
-    @Inject(method = "getDrops(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/storage/loot/LootParams$Builder;)Ljava/util/List;",
-            at = @At("RETURN"))
+    // These Forge overrides are named differently in production. This mixin targets
+    // a mod class, so do not rely on a refmap generated for vanilla classes.
+    @Inject(method = {"getDrops(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/storage/loot/LootParams$Builder;)Ljava/util/List;",
+            "m_49635_(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/storage/loot/LootParams$Builder;)Ljava/util/List;"},
+            at = @At("RETURN"), require = 1, remap = false)
     private void uselessStretcher$externalizeDrops(BlockState state, LootParams.Builder params,
                                                    CallbackInfoReturnable<List<ItemStack>> cir) {
         ServerLevel level = params.getLevel();
@@ -39,8 +42,9 @@ public abstract class MePatternAssemblyBlockMixin {
         }
     }
 
-    @Inject(method = "setPlacedBy(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;)V",
-            at = @At("HEAD"))
+    @Inject(method = {"setPlacedBy(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;)V",
+            "m_6402_(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;)V"},
+            at = @At("HEAD"), require = 1, remap = false)
     private void uselessStretcher$migrateLegacyPlacedStack(Level level, BlockPos pos, BlockState state,
                                                            @Nullable LivingEntity placer, ItemStack stack,
                                                            CallbackInfo ci) {
@@ -49,8 +53,9 @@ public abstract class MePatternAssemblyBlockMixin {
         }
     }
 
-    @Inject(method = "setPlacedBy(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;)V",
-            at = @At("TAIL"))
+    @Inject(method = {"setPlacedBy(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;)V",
+            "m_6402_(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;)V"},
+            at = @At("TAIL"), require = 1, remap = false)
     private void uselessStretcher$restoreExternalData(Level level, BlockPos pos, BlockState state,
                                                       @Nullable LivingEntity placer, ItemStack stack,
                                                       CallbackInfo ci) {

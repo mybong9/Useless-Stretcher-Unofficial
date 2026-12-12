@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import com.sorrowmist.uselesscore.api.network.codec.CoreStreamCodec;
 import com.sorrowmist.uselesscore.api.network.CoreCustomPacketPayload;
+import com.sorrowmist.uselesscore.api.network.CorePacketContext;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -64,19 +65,52 @@ public final class ApotheosisNetwork {
         @Override public Type<? extends CoreCustomPacketPayload> type() { return TYPE; }
     }
 
+    // Protocol 4 originally registered the same three classes twice. Forge sends the last
+    // registration. Separate receive-only types preserve both ID ranges and all IDs in between.
+    private record LegacyRequest(RequestPayload value) implements CoreCustomPacketPayload {
+        @Override public Type<?> type() { return value.type(); }
+    }
+    private record LegacySettings(SettingsPayload value) implements CoreCustomPacketPayload {
+        @Override public Type<?> type() { return value.type(); }
+    }
+    private record LegacyMarkers(MarkersPayload value) implements CoreCustomPacketPayload {
+        @Override public Type<?> type() { return value.type(); }
+    }
+
+    static void registerLegacyIds() {
+        var channel = UselessStretcherMod.NETWORK;
+        channel.registerToServer(LegacyRequest.class, RequestPayload.CODEC.map(LegacyRequest::new, LegacyRequest::value),
+                (packet, context) -> handleRequest(packet.value(), context));
+        channel.registerToClient(LegacySettings.class, SettingsPayload.CODEC.map(LegacySettings::new, LegacySettings::value),
+                (packet, context) -> handleSettings(packet.value(), context));
+        channel.registerToClient(LegacyMarkers.class, MarkersPayload.CODEC.map(LegacyMarkers::new, LegacyMarkers::value),
+                (packet, context) -> handleMarkers(packet.value(), context));
+    }
+
     public static void register() {
-        UselessStretcherMod.NETWORK.registerToServer(RequestPayload.class, RequestPayload.CODEC, (payload, context) -> context.enqueueWork(() -> {
+        var channel = UselessStretcherMod.NETWORK;
+        channel.registerToServer(RequestPayload.class, RequestPayload.CODEC, ApotheosisNetwork::handleRequest);
+        channel.registerToClient(SettingsPayload.class, SettingsPayload.CODEC, ApotheosisNetwork::handleSettings);
+        channel.registerToClient(MarkersPayload.class, MarkersPayload.CODEC, ApotheosisNetwork::handleMarkers);
+    }
+
+    private static void handleRequest(RequestPayload payload, CorePacketContext context) {
+        context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
             var hand = payload.offhand() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
             if (!(player.getItemInHand(hand).getItem() instanceof
                     com.sorrowmist.useless.stretcher.content.item.WondrousStaffItem)) return;
             sendSettings(player, hand);
             sendMarkers(player);
-        }));
-        UselessStretcherMod.NETWORK.registerToClient(SettingsPayload.class, SettingsPayload.CODEC, (payload, context) -> context.enqueueWork(() ->
-                com.sorrowmist.useless.stretcher.client.ApotheosisClientState.accept(payload)));
-        UselessStretcherMod.NETWORK.registerToClient(MarkersPayload.class, MarkersPayload.CODEC, (payload, context) -> context.enqueueWork(() ->
-                com.sorrowmist.useless.stretcher.client.ApotheosisClientState.accept(payload)));
+        });
+    }
+
+    private static void handleSettings(SettingsPayload payload, CorePacketContext context) {
+        context.enqueueWork(() -> com.sorrowmist.useless.stretcher.client.ApotheosisClientState.accept(payload));
+    }
+
+    private static void handleMarkers(MarkersPayload payload, CorePacketContext context) {
+        context.enqueueWork(() -> com.sorrowmist.useless.stretcher.client.ApotheosisClientState.accept(payload));
     }
 
     public static void requestState(InteractionHand hand) {
